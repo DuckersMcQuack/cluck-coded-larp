@@ -84,6 +84,8 @@
     "look.restart.failed": "Не удалось перезапустить игру.",
     "look.restart.label": "Перезапустить игру",
     "look.restart.value": "Перезапустить",
+    "look.reticle.refresh": "Обновить список",
+    "look.reticle.refreshed": "Папка прицелов перечитана: прицелов — {0}.",
     "look.section.blur": "Размытие в движении",
     "look.section.camera": "Камера",
     "look.section.compat": "Моды совместимости",

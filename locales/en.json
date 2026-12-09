@@ -87,6 +87,8 @@
         "look.restart.failed": "Could not restart.",
         "look.restart.label": "Restart game",
         "look.restart.value": "Restart now",
+        "look.reticle.refresh": "Refresh list",
+        "look.reticle.refreshed": "Crosshairs folder read again: {0} crosshairs.",
         "look.section.blur": "Motion blur",
         "look.section.camera": "Camera",
         "look.section.compat": "Compatibility mods",

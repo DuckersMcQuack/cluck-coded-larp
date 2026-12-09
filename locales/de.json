@@ -90,6 +90,8 @@
         "look.restart.failed": "Neustart nicht möglich.",
         "look.restart.label": "Spiel neu starten",
         "look.restart.value": "Jetzt neu starten",
+        "look.reticle.refresh": "Liste aktualisieren",
+        "look.reticle.refreshed": "Fadenkreuz-Ordner neu eingelesen: {0} Fadenkreuze.",
         "look.section.blur": "Bewegungsunschärfe",
         "look.section.camera": "Kamera",
         "look.section.compat": "Kompatibilitätsmods",

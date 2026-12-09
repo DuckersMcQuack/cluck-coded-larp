@@ -1124,6 +1124,7 @@ impl State {
         let typed = if mapped { fallback(&keys) } else { PadState::default() };
         let capture = mapped && mouse::mouse_captured();
         let fallback = (!any_pad).then(PadState::default);
+        let mut aim = 0.0f32;
         for (slot, pad) in pads.into_iter().chain([fallback]).enumerate() {
             // The keyboard also presses every connected pad: hosts list
             // pads that press nothing (a keyboard's analog-joystick
@@ -1132,9 +1133,11 @@ impl State {
             // start screen) never heard the keyboard.
             let keys = self.taps[slot].poll(typed, capture && pad.is_some(), now);
             let pad = pad.map(|p| with_keys(p, &keys));
+            aim = aim.max(pad.map_or(keys.left_trigger, |p| p.left_trigger));
             self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
         }
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
+        crate::firstperson::aiming(aim > 0.3);
         events
     }
 

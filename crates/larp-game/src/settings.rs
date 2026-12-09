@@ -57,6 +57,12 @@ pub enum Target {
     /// The title's first-person view (`larp_hle::firstperson`): 0 off,
     /// 1 on.
     FirstPerson,
+    /// The crosshair larp draws in the first-person view
+    /// (`larp_hle::firstperson`): 0 off, 1 while aiming, 2 always.
+    FpCrosshair,
+    /// The first-person crosshair's shape (`larp_hle::firstperson`): an index
+    /// into the `crosshairs` folder's files, else the built-in shapes.
+    FpReticle,
     /// Display language for the layer's menu, overlay and advisor
     /// (`larp_core::i18n`): index into `LANGUAGE_TAGS`, or `None` for auto.
     Language,
@@ -86,6 +92,8 @@ impl Target {
             Target::NvapiCvv => Some("off"),
             Target::Language => Some("auto"),
             Target::FirstPerson => Some("off"),
+            Target::FpCrosshair => Some("aiming"),
+            Target::FpReticle => Some("dashes"),
         }
     }
 
@@ -106,6 +114,8 @@ impl Target {
             | Target::TextureDetail
             | Target::NvapiCvv
             | Target::FirstPerson
+            | Target::FpCrosshair
+            | Target::FpReticle
             | Target::Language => false,
         }
     }
@@ -477,6 +487,46 @@ pub const SETTINGS: &[Setting] = &[
         choices: SWITCH,
         when: When::Now,
         env: Some("LARP_FIRST_PERSON"),
+    },
+    Setting {
+        key: "first_person_crosshair",
+        page: Page::Picture,
+        label: "First-person crosshair",
+        about: "A dot larp draws in the middle of the screen in the first-person view, where the title shows no reticle: while aiming (LT or the right mouse button), always, or never.",
+        target: Target::FpCrosshair,
+        choices: &[c("off", 0.0), c("aiming", 1.0), c("always", 2.0)],
+        when: When::Now,
+        env: Some("LARP_FP_CROSSHAIR"),
+    },
+    Setting {
+        key: "first_person_reticle",
+        page: Page::Picture,
+        label: "First-person reticle",
+        about: "The shape of that crosshair: dashes (two beside the middle and one below, as the title's own), a dot, a cross, a cross with a dot, a circle, a circle with a dot, a chevron, a small dot, a plus, an X, an X with a dot, dashes with a dot, a circle with a cross, brackets, a square, a diamond, a triangle, a dotted circle, or a chevron with a dot.",
+        target: Target::FpReticle,
+        choices: &[
+            c("dashes", 0.0),
+            c("dot", 1.0),
+            c("cross", 2.0),
+            c("cross+dot", 3.0),
+            c("circle", 4.0),
+            c("circle+dot", 5.0),
+            c("chevron", 6.0),
+            c("small dot", 7.0),
+            c("plus", 8.0),
+            c("x", 9.0),
+            c("x+dot", 10.0),
+            c("dashes+dot", 11.0),
+            c("circle+cross", 12.0),
+            c("brackets", 13.0),
+            c("square", 14.0),
+            c("diamond", 15.0),
+            c("triangle", 16.0),
+            c("dotted circle", 17.0),
+            c("chevron+dot", 18.0),
+        ],
+        when: When::Now,
+        env: Some("LARP_FP_RETICLE"),
     },
     Setting {
         key: "scaling_mode",

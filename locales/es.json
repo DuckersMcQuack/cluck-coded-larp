@@ -88,6 +88,8 @@
         "look.restart.failed": "No se pudo reiniciar.",
         "look.restart.label": "Reiniciar juego",
         "look.restart.value": "Reiniciar ahora",
+        "look.reticle.refresh": "Actualizar lista",
+        "look.reticle.refreshed": "Carpeta de miras leída de nuevo: {0} miras.",
         "look.section.blur": "Desenfoque de movimiento",
         "look.section.camera": "Cámara",
         "look.section.compat": "Mods de compatibilidad",

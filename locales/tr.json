@@ -87,6 +87,8 @@
         "look.restart.failed": "Yeniden başlatılamadı.",
         "look.restart.label": "Oyunu yeniden başlat",
         "look.restart.value": "Şimdi yeniden başlat",
+        "look.reticle.refresh": "Listeyi yenile",
+        "look.reticle.refreshed": "Nişangah klasörü yeniden okundu: {0} nişangah.",
         "look.section.blur": "Hareket bulanıklığı",
         "look.section.camera": "Kamera",
         "look.section.compat": "Uyumluluk modları",

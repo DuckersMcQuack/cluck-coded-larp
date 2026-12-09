@@ -87,6 +87,8 @@
         "look.restart.failed": "Impossibile riavviare.",
         "look.restart.label": "Riavvia il gioco",
         "look.restart.value": "Riavvia ora",
+        "look.reticle.refresh": "Aggiorna elenco",
+        "look.reticle.refreshed": "Cartella dei mirini riletta: {0} mirini.",
         "look.section.blur": "Motion blur",
         "look.section.camera": "Telecamera",
         "look.section.compat": "Mod di compatibilità",

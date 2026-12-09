@@ -241,6 +241,32 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
         .map(Some)
 }
 
+/// Reads the `crosshairs\\` folder again and gives the reticle row its new
+/// list, each pick kept by its name (a file gone: the default); the shape
+/// in use follows its file to its new place. At the menu's opening and the
+/// picker's (`menu`, `look`).
+fn refresh_reticles(s: &mut State) {
+    crate::firstperson::rescan();
+    let def = crate::firstperson::reticle_setting();
+    let Some(o) = s.opts.iter().position(|o| o.def.key == "first_person_reticle") else { return };
+    let old = s.opts[o].def;
+    if std::ptr::eq(old, def) {
+        return;
+    }
+    let remap = |p: Pick| -> Pick {
+        let name = old.choices.get(p?)?.text;
+        def.choices.iter().position(|c| c.text.eq_ignore_ascii_case(name))
+    };
+    let opt = &mut s.opts[o];
+    opt.def = def;
+    opt.wanted = remap(opt.wanted);
+    opt.running = remap(opt.running);
+    opt.queued = opt.queued.map(remap);
+    if opt.env.is_none() {
+        crate::firstperson::set_reticle(opt.running.map_or(0, |i| i as u32));
+    }
+}
+
 /// The environment's value for `s`, if a variable fixes it.
 fn env(s: &Setting) -> Option<(String, f64)> {
     let var = s.env?;
@@ -308,10 +334,11 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         }
         // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
         // option's own values.
-        Target::TextureDetail | Target::FirstPerson => match text.trim() {
+        Target::TextureDetail | Target::FirstPerson | Target::FpCrosshair | Target::FpReticle => match text.trim() {
+            n if s.target == Target::FpReticle && n.parse::<u32>().is_ok_and(|v| v < crate::firstperson::count()) => n.parse::<f64>().ok(),
             "0" => Some(0.0),
             "1" => Some(1.0),
-            "2" if s.target == Target::TextureDetail => Some(2.0),
+            "2" if matches!(s.target, Target::TextureDetail | Target::FpCrosshair) => Some(2.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
         Target::NvapiCvv => match text.trim().to_ascii_lowercase().as_str() {
@@ -370,6 +397,8 @@ fn env_values(s: &Setting) -> String {
         }
         Target::TextureDetail => format!("{}, or 0 to 2", names()),
         Target::FirstPerson => format!("{}, or 0 or 1", names()),
+        Target::FpCrosshair => format!("{}, or 0 to 2", names()),
+        Target::FpReticle => format!("{}, or a position from 0", names()),
         Target::NvapiCvv => "on, off, 1, 0, true, false, yes, no".to_owned(),
         Target::Language => format!("auto, system, {}", names()),
     }
@@ -398,6 +427,8 @@ fn ours(target: Target, value: Option<f64>) {
         Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
         Target::NvapiCvv => larp_gpu::nvapi::ask(value.is_some_and(|v| v >= 0.5)),
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
+        Target::FpCrosshair => crate::firstperson::set_crosshair(value.unwrap_or(1.0) as u32),
+        Target::FpReticle => crate::firstperson::set_reticle(value.unwrap_or(0.0) as u32),
         Target::Language => {
             const LANG_TAGS: [&str; 11] =
                 ["en", "de", "fr", "pl", "tr", "zh-CN", "zh-TW", "es", "pt-BR", "ru", "it"];
@@ -453,7 +484,7 @@ fn ours_status(target: Target) -> String {
         Target::FrameGenerator => larp_gpu::dlssfg::status(),
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::NvapiCvv => larp_gpu::nvapi::status(),
-        Target::Language | Target::FirstPerson | Target::Field { .. } | Target::OutputSize { .. } => String::new(),
+        Target::Language | Target::FirstPerson | Target::FpCrosshair | Target::FpReticle | Target::Field { .. } | Target::OutputSize { .. } => String::new(),
     }
 }
 
@@ -680,6 +711,7 @@ pub fn load(path: PathBuf) {
     let file = file::File::parse(&text);
     let mut opts: Vec<Opt> = SETTINGS
         .iter()
+        .map(|def| if def.key == "first_person_reticle" { crate::firstperson::reticle_setting() } else { def })
         .map(|def| Opt {
             def,
             wanted: None,
@@ -1026,6 +1058,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::TextureDetail
             | Target::NvapiCvv
             | Target::FirstPerson
+            | Target::FpCrosshair
+            | Target::FpReticle
             | Target::Language => None,
         }
     }
@@ -1072,6 +1106,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::TextureDetail
             | Target::NvapiCvv
             | Target::FirstPerson
+            | Target::FpCrosshair
+            | Target::FpReticle
             | Target::Language => {}
         }
     }

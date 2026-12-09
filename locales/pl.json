@@ -86,6 +86,8 @@
         "look.restart.failed": "Nie udało się uruchomić gry ponownie.",
         "look.restart.label": "Uruchom grę ponownie",
         "look.restart.value": "Uruchom ponownie",
+        "look.reticle.refresh": "Odśwież listę",
+        "look.reticle.refreshed": "Ponownie wczytano folder celowników: {0} celowników.",
         "look.section.blur": "Rozmycie ruchu",
         "look.section.camera": "Kamera",
         "look.section.compat": "Mody zgodności",

@@ -88,7 +88,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         "look.tab.controls",
         &[
             ("look.section.mouse", &["+sensitivity", "+invert_y", "+wheel_invert"]),
-            ("look.section.camera", &["first_person", "+vehicle_auto_center"]),
+            ("look.section.camera", &["first_person", "first_person_crosshair", "first_person_reticle", "+vehicle_auto_center"]),
             ("look.section.vehicle", &["*keyboard_driving"]),
             ("look.section.pad", &["+controls", "+prompts", "+ds_triggers", "+ds_trigger_strength", "+ds_lightbar", "+ds_haptics", "+haptics_gain"]),
         ],
@@ -228,6 +228,14 @@ fn rows(tab: &Tab) -> Vec<Item> {
     tab.sections.iter().flat_map(|s| s.items.iter().copied()).collect()
 }
 
+/// Reticle pictures to a row of the picker: six 86-wide tiles fit the help panel.
+const RETICLE_COLUMNS: usize = 6;
+
+/// The row is the reticle shape, chosen from pictures.
+fn is_reticle(s: &State, item: Option<&Item>) -> bool {
+    matches!(item, Some(&Item::Opt(o)) if s.opts[o].def.key == "first_person_reticle")
+}
+
 fn t(key: &str) -> &str {
     larp_core::i18n::text(key)
 }
@@ -322,6 +330,43 @@ pub(super) fn act_on(s: &mut State, act: u32) {
             s.menu.look.choosing = None;
             return;
         };
+        if is_reticle(s, list.get(at)) {
+            // 0: the Refresh button above the grid, which reads the crosshairs folder again.
+            if k == 0 {
+                if act & CONFIRM != 0 {
+                    super::refresh_reticles(s);
+                    let count = list.get(at).and_then(|i| values_of(s, i)).map_or(0, |v| v.0.saturating_sub(1));
+                    s.menu.note = Some(larp_core::i18n::format("look.reticle.refreshed", &[&count.to_string()]));
+                } else if act & (DOWN | RIGHT) != 0 {
+                    s.menu.look.choosing = Some(1);
+                } else if act & BACK != 0 {
+                    s.menu.look.choosing = None;
+                }
+                return;
+            }
+            // A grid of pictures, RETICLE_COLUMNS to a row, past the list's "default" (the same as dashes).
+            let (cells, i) = (n - 1, k.max(1) - 1);
+            if act & UP != 0 && i < RETICLE_COLUMNS {
+                s.menu.look.choosing = Some(0);
+                return;
+            }
+            let moved = if act & LEFT != 0 {
+                Some((i + cells - 1) % cells)
+            } else if act & RIGHT != 0 {
+                Some((i + 1) % cells)
+            } else if act & (UP | DOWN) != 0 {
+                let k = RETICLE_COLUMNS;
+                let rows = cells.div_ceil(k);
+                let row = if act & UP != 0 { (i / k + rows - 1) % rows } else { (i / k + 1) % rows };
+                Some((row * k + i % k).min(cells - 1))
+            } else {
+                None
+            };
+            if let Some(m) = moved {
+                s.menu.look.choosing = Some(m + 1);
+                return;
+            }
+        }
         if act & UP != 0 {
             s.menu.look.choosing = Some((k + n - 1) % n);
         } else if act & DOWN != 0 {
@@ -348,7 +393,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
         && let Some((n, now)) = list.get(at).and_then(|i| values_of(s, i))
         && n > 2
     {
-        s.menu.look.choosing = Some(now);
+        s.menu.look.choosing = Some(if is_reticle(s, list.get(at)) { now.max(1) } else { now });
     } else if act & (LEFT | RIGHT | CONFIRM | RESET) != 0 {
         let back = act & LEFT != 0;
         match list.get(at) {
@@ -484,6 +529,8 @@ struct View {
     picked: usize,
     help_title: String,
     help_text: String,
+    /// The options are reticle shapes (`first_person_reticle`): drawn as pictures.
+    reticles: bool,
     options: Vec<(String, bool)>,
     /// The option the cursor is on while a value is chosen from the list.
     pub(super) choosing: Option<usize>,
@@ -501,6 +548,8 @@ struct View {
 #[derive(Clone)]
 struct Words {
     options: String,
+    /// The crosshair grid's Refresh button.
+    refresh: String,
     buttons: [(String, char); 5],
     reset_title: String,
     reset_text: String,
@@ -859,6 +908,13 @@ fn view(s: &State) -> View {
         None if pending_any => Some(t("look.pending_restart").to_owned()),
         None => None,
     };
+    let reticles = is_reticle(s, list.get(at));
+    let mut options = options;
+    if reticles && options.len() > 1 {
+        // "Default" is the dashes: one picture for both, marked when either is set.
+        let default_on = options.remove(0).1;
+        options[0].1 |= default_on;
+    }
     View {
         chinese,
         title: t("look.title").to_owned(),
@@ -868,6 +924,7 @@ fn view(s: &State) -> View {
         picked,
         help_title: upper(&help_title, chinese),
         help_text,
+        reticles,
         options,
         choosing: s.menu.look.choosing,
         notes,
@@ -878,6 +935,7 @@ fn view(s: &State) -> View {
         text: text_size(s).2,
         words: Words {
             options: t("look.options").to_owned(),
+            refresh: t("look.reticle.refresh").to_owned(),
             buttons: [
                 (upper(t("look.foot.reset_all"), chinese), 'Y'),
                 (upper(t("look.foot.reset_default"), chinese), 'X'),
@@ -1667,6 +1725,54 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         hy += 18.0;
         c.text(geo.x(hx0), geo.y(hy), &v.words.options, help_strong, WHITE);
         hy += 40.0;
+        if v.reticles {
+            // Pictures, RETICLE_COLUMNS to a row, one per shape (the default is the first, dashes).
+            let (tile, gap) = (86.0, 12.0);
+            // More than fit: the rows scroll to keep the highlight (else the shape in use) in view.
+            let rows = v.options.len().div_ceil(RETICLE_COLUMNS);
+            let fit = (((960.0 - hy - 60.0) / (tile + gap)) as usize).clamp(1, rows.max(1));
+            let focus = v.choosing.map(|k| k.max(1) - 1).or_else(|| v.options.iter().position(|o| o.1)).unwrap_or(0);
+            let first = (focus / RETICLE_COLUMNS + 1).saturating_sub(fit).min(rows - fit);
+            // The Refresh button, above the grid.
+            {
+                let (bw, bh) = (260.0, 44.0);
+                let (x0, y0) = (hx0, hy - 22.0);
+                let on = v.choosing == Some(0);
+                c.outline(geo.x(x0), geo.y(y0), geo.x(x0 + bw), geo.y(y0 + bh), geo.s(if on { 4.0 } else { 2.0 }), if on { PINK } else { IVORY }, 0.9);
+                c.text(geo.x(x0 + 18.0), geo.y(y0 + bh / 2.0), &v.words.refresh, if on { help_strong } else { help_font }, WHITE);
+                hy += bh + 16.0;
+            }
+            if first > 0 {
+                c.text(geo.x(hx1 - 150.0), geo.y(hy - 40.0), &format!("+{} above", first * RETICLE_COLUMNS), help_font, IVORY);
+            }
+            for (n, (_, current)) in v.options.iter().enumerate() {
+                if n / RETICLE_COLUMNS < first || n / RETICLE_COLUMNS >= first + fit {
+                    continue;
+                }
+                let (col, row) = ((n % RETICLE_COLUMNS) as f32, (n / RETICLE_COLUMNS - first) as f32);
+                let (x0, y0) = (hx0 + col * (tile + gap), hy - 19.0 + row * (tile + gap));
+                if v.choosing == Some(n + 1) {
+                    c.outline(geo.x(x0), geo.y(y0), geo.x(x0 + tile), geo.y(y0 + tile), geo.s(4.0), PINK, 0.95);
+                } else if *current {
+                    c.outline(geo.x(x0), geo.y(y0), geo.x(x0 + tile), geo.y(y0 + tile), geo.s(2.5), IVORY, 0.9);
+                }
+                let (cx, cy) = (geo.x(x0 + tile / 2.0), geo.y(y0 + tile / 2.0));
+                // Sized as in a 1440-high picture, a little larger to be seen.
+                let parts = crate::firstperson::parts(n as u32, geo.s(1440.0 * 1.15) as u32);
+                let rim = geo.s(2.0).max(1.0);
+                let half = geo.s(tile / 2.0 - 4.0);
+                let d = |px: f32, py: f32| parts.iter().map(|p| p.distance([px - cx, py - cy])).fold(f32::INFINITY, f32::min);
+                let b = (cx - half, cy - half, cx + half, cy + half);
+                c.shape(b, (0, 0, 0), 0.45, false, |px, py| d(px, py) - rim);
+                c.shape(b, WHITE, 1.0, true, d);
+            }
+            let below = v.options.len().saturating_sub((first + fit) * RETICLE_COLUMNS);
+            if below > 0 {
+                let y = hy - 19.0 + fit as f32 * (tile + gap) - gap - 20.0;
+                c.text(geo.x(hx1 - 150.0), geo.y(y + 20.0 + gap + 10.0), &format!("+{below} below"), help_font, IVORY);
+            }
+            hy += fit as f32 * (tile + gap) + if below > 0 { 40.0 } else { 10.0 };
+        } else {
         for (n, (o, current)) in v.options.iter().enumerate() {
             if hy > 960.0 {
                 break;
@@ -1677,6 +1783,7 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
             }
             c.text(geo.x(hx0 + 26.0), geo.y(hy), o, if *current { help_strong } else { help_font }, if *current { IVORY } else { WHITE });
             hy += 38.0;
+        }
         }
     }
     if !v.notes.is_empty() {
@@ -1782,6 +1889,7 @@ mod tests {
             picked: 1,
             help_title: "T".into(),
             help_text: "some help text that wraps".into(),
+            reticles: false,
             options: vec![("a".into(), true), ("b".into(), false)],
             choosing: None,
             notes: vec!["note\tplain".into()],
@@ -1792,6 +1900,7 @@ mod tests {
             text: 1.0,
             words: Words {
                 options: "Options".into(),
+                refresh: String::new(),
                 buttons: [('Y', "RESET ALL"), ('X', "RESET"), ('T', "TAB"), ('A', "SELECT"), ('B', "BACK")].map(|(k, w)| (w.to_owned(), k)),
                 reset_title: "RESET?".into(),
                 reset_text: "text".into(),

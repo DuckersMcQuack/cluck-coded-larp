@@ -90,6 +90,8 @@
         "look.restart.failed": "Redémarrage impossible.",
         "look.restart.label": "Redémarrer le jeu",
         "look.restart.value": "Redémarrer",
+        "look.reticle.refresh": "Actualiser la liste",
+        "look.reticle.refreshed": "Dossier des réticules relu : {0} réticules.",
         "look.section.blur": "Flou de mouvement",
         "look.section.camera": "Caméra",
         "look.section.compat": "Mods de compatibilité",
