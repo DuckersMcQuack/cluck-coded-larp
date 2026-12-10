@@ -731,41 +731,22 @@ mod blend {
 
     use crate::host::{Host, transition};
 
-    const SOURCE: &str = r#"
-#define RS "RootConstants(num32BitConstants=8, b0), SRV(t0)"
-cbuffer Set : register(b0) { uint left; uint top; uint pitch; uint linear_light; uint wide; uint high; uint pq; float paper_white; };
-ByteAddressBuffer picture : register(t0);
-static const float PQ_M1 = 0.1593017578125, PQ_M2 = 78.84375;
-static const float PQ_C1 = 0.8359375, PQ_C2 = 18.8515625, PQ_C3 = 18.6875;
-static const float3x3 BT709_TO_BT2020 = {
-    0.6274039, 0.3292830, 0.0433131,
-    0.0690973, 0.9195404, 0.0113623,
-    0.0163914, 0.0880133, 0.8955953,
-};
-[RootSignature(RS)]
-float4 corner(uint i : SV_VertexID) : SV_Position {
-    return float4(float(i & 1) * 4.0 - 1.0, float(i >> 1) * 4.0 - 1.0, 0.0, 1.0);
-}
-[RootSignature(RS)]
-float4 shade(float4 at : SV_Position) : SV_Target {
-    // Kept inside the picture: helper lanes past its edge must not read
-    // outside the buffer (a root view has no bounds check).
-    uint2 p = uint2(clamp(int2(at.xy) - int2(left, top), int2(0, 0), int2(wide, high) - 1));
-    uint word = picture.Load(p.y * pitch + p.x * 4);
-    float4 c = float4(word & 255, (word >> 8) & 255, (word >> 16) & 255, word >> 24) / 255.0;
-    if (linear_light != 0) {
-        float3 lo = c.rgb / 12.92;
-        float3 hi = pow((c.rgb + 0.055) / 1.055, 2.4);
-        c.rgb = lerp(hi, lo, step(c.rgb, 0.04045));
+    const SOURCE: &str = include_str!("overlay/blend.hlsl");
+    /// The two shaders compiled at build time by dxc (`build.rs`; empty when dxc was missing),
+    /// for when the runtime's D3DCompile refuses them under Wine (vkd3d-shader); only used under Wine.
+    const PRE_VS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/overlay_blend_vs.dxil"));
+    const PRE_PS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/overlay_blend_ps.dxil"));
+
+    fn compile_or_pre(entry: windows::core::PCSTR, target: windows::core::PCSTR, pre: &[u8]) -> windows::core::Result<Vec<u8>> {
+        match crate::host::compile(SOURCE, entry, target) {
+            Ok(code) => Ok(code),
+            Err(e) if !pre.is_empty() && crate::host::on_wine() => {
+                tracing::info!(error = %e, "overlay: the host's compiler refuses the blend pass, its build-time compilation is used");
+                Ok(pre.to_vec())
+            }
+            Err(e) => Err(e),
+        }
     }
-    if (pq != 0) {
-        c.rgb = mul(BT709_TO_BT2020, pow(c.rgb, 2.2)) * (paper_white / 10000.0);
-        float3 q = pow(saturate(c.rgb), PQ_M1);
-        c.rgb = pow((PQ_C1 + PQ_C2 * q) / (1 + PQ_C3 * q), PQ_M2);
-    }
-    return c;
-}
-"#;
 
     struct Pass {
         root: ID3D12RootSignature,
@@ -782,11 +763,20 @@ float4 shade(float4 at : SV_Position) : SV_Target {
         static PASS: OnceLock<Option<Pass>> = OnceLock::new();
         PASS.get_or_init(|| {
             let made = || -> windows::core::Result<Pass> {
-                let vs = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
-                let ps = crate::host::compile(SOURCE, s!("shade"), s!("ps_5_1"))?;
+                let vs = compile_or_pre(s!("corner"), s!("vs_5_1"), PRE_VS)?;
+                let ps = compile_or_pre(s!("shade"), s!("ps_5_1"), PRE_PS)?;
                 // SAFETY: the root signature is inside the pixel shader.
-                let root: ID3D12RootSignature = unsafe { host.device.CreateRootSignature(0, &ps[..])? };
-                Ok(Pass { root, vs, ps, made: Mutex::default() })
+                match unsafe { host.device.CreateRootSignature::<ID3D12RootSignature>(0, &ps[..]) } {
+                    Ok(root) => Ok(Pass { root, vs, ps, made: Mutex::default() }),
+                    // Wine's D3DCompile leaves the root signature out: the build-time pair has it.
+                    Err(e) if !PRE_PS.is_empty() && !PRE_VS.is_empty() && crate::host::on_wine() => {
+                        tracing::info!(error = %e, "overlay: the runtime-compiled blend pass has no root signature, its build-time compilation is used");
+                        // SAFETY: as above.
+                        let root = unsafe { host.device.CreateRootSignature(0, PRE_PS)? };
+                        Ok(Pass { root, vs: PRE_VS.to_vec(), ps: PRE_PS.to_vec(), made: Mutex::default() })
+                    }
+                    Err(e) => Err(e),
+                }
             };
             made().inspect_err(|e| tracing::warn!(error = %e, "overlay: no blend pass, the menu is drawn solid")).ok()
         })
